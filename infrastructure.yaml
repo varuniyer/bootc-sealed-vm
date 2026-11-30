@@ -1,7 +1,9 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Description: >-
   The AWS resources that remain when the VM is deleted. provision.sh deploys this as the bootc stack
-  and creates the VM and its parameters itself, and entitlement.sh creates the build's secrets.
+  and creates the VM and its parameters itself, entitlement.sh creates the build's secrets, and
+  create-codecommit-repositories.sh creates this repository's and the website's CodeCommit
+  repositories.
 
 Parameters:
   Repository:
@@ -36,16 +38,6 @@ Parameters:
     Type: Number
 
 Resources:
-  CodeCommitRepository:
-    Type: AWS::CodeCommit::Repository
-    Properties:
-      RepositoryName: !Ref Repository
-
-  WebsiteCodeCommitRepository:
-    Type: AWS::CodeCommit::Repository
-    Properties:
-      RepositoryName: !Ref WebsiteRepository
-
   # Each build replaces the latest tag, which leaves the last image untagged, and adds a signature
   # tagged sha256-<digest>.sig.
   ImageRepository:
@@ -89,8 +81,8 @@ Resources:
               - Effect: Allow
                 Action: codecommit:GitPull
                 Resource:
-                  - !GetAtt CodeCommitRepository.Arn
-                  - !GetAtt WebsiteCodeCommitRepository.Arn
+                  - !Sub arn:aws:codecommit:${AWS::Region}:${AWS::AccountId}:${Repository}
+                  - !Sub arn:aws:codecommit:${AWS::Region}:${AWS::AccountId}:${WebsiteRepository}
               - Effect: Allow
                 Action: ecr:GetAuthorizationToken
                 Resource: '*'
@@ -196,8 +188,8 @@ Resources:
             {
                 dnf install -y -q git-core awscli2 &&
                 git config --global credential.helper '!aws codecommit credential-helper $@' && git config --global credential.UseHttpPath true &&
-                git clone -q --depth=1 --branch main ${CodeCommitRepository.CloneUrlHttp} /root/bootc-sealed-vm &&
-                git clone -q --depth=1 --branch main ${WebsiteCodeCommitRepository.CloneUrlHttp} /root/website &&
+                git clone -q --depth=1 --branch main https://git-codecommit.${AWS::Region}.amazonaws.com/v1/repos/${Repository} /root/bootc-sealed-vm &&
+                git clone -q --depth=1 --branch main https://git-codecommit.${AWS::Region}.amazonaws.com/v1/repos/${WebsiteRepository} /root/website &&
                 cd /root/bootc-sealed-vm && bash build-and-publish.sh
                 echo "The build exited with status $?."
             } > /root/build.log 2>&1
@@ -299,8 +291,8 @@ Resources:
         detail-type:
           - CodeCommit Repository State Change
         resources:
-          - !GetAtt CodeCommitRepository.Arn
-          - !GetAtt WebsiteCodeCommitRepository.Arn
+          - !Sub arn:aws:codecommit:${AWS::Region}:${AWS::AccountId}:${Repository}
+          - !Sub arn:aws:codecommit:${AWS::Region}:${AWS::AccountId}:${WebsiteRepository}
         detail:
           event:
             - referenceCreated
@@ -392,10 +384,6 @@ Resources:
       NetworkInterfaceId: !Ref VmInterface
 
 Outputs:
-  CloneUrl:
-    Value: !GetAtt CodeCommitRepository.CloneUrlHttp
-  WebsiteCloneUrl:
-    Value: !GetAtt WebsiteCodeCommitRepository.CloneUrlHttp
   BuildRoleArn:
     Value: !GetAtt BuildRole.Arn
   BuildStateMachineArn:

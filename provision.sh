@@ -177,18 +177,14 @@ secureboot_certificate_listed=$(list_build_parameter secureboot-certificate)
 # Each build clones main from this repository's and the website's CodeCommit repositories. The first
 # run pushes main from each checkout, and each push starts a build. A newer build ends an older one,
 # and a run that finds this repository's branch and no VM AMI starts one here.
+"$PWD/create-codecommit-repositories.sh"
+codecommit_url=https://git-codecommit.$AWS_DEFAULT_REGION.amazonaws.com/v1/repos
 codecommit_git=(git -c credential.helper='!aws codecommit credential-helper $@' -c credential.UseHttpPath=true)
 aws codecommit get-branch --repository-name "$WEBSITE_REPOSITORY" --branch-name main >/dev/null 2>&1 || \
-    {
-        website_clone_url=$(fetch_stack_output WebsiteCloneUrl)
-        "${codecommit_git[@]}" -C /website push "$website_clone_url" main
-    }
+    "${codecommit_git[@]}" -C /website push "$codecommit_url/$WEBSITE_REPOSITORY" main
 vm_ami_state=$(fetch_vm_ami State)
 existing_main_branch=$(aws codecommit get-branch --repository-name "$REPOSITORY" --branch-name main --query branch.branchName --output text 2>/dev/null) || \
-    {
-        clone_url=$(fetch_stack_output CloneUrl)
-        "${codecommit_git[@]}" push "$clone_url" main
-    }
+    "${codecommit_git[@]}" push "$codecommit_url/$REPOSITORY" main
 [ -z "$existing_main_branch" ] || [ -n "$vm_ami_state" ] || \
     {
         build_state_machine_arn=$(fetch_stack_output BuildStateMachineArn)
