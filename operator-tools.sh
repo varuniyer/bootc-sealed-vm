@@ -2,8 +2,8 @@
 set -euo pipefail
 
 # Runs a command, or a shell, in the operator-tools image, which a run builds from Red Hat's signed
-# base image and signed packages. This machine supplies only bash, Podman, its tailscaled,
-# ~/.aws, and for provision.sh the website's checkout, whose path WEBSITE_CHECKOUT holds.
+# base image and signed packages. This machine supplies only bash, Podman, its tailscaled, and
+# ~/.aws.
 
 podman login --get-login registry.redhat.io >/dev/null 2>&1 || \
     {
@@ -35,6 +35,4 @@ podman image prune -f --filter label=name=rhel10/rhel-bootc >/dev/null
 # The container shares this machine's network, so it reaches the tailnet, and the tailscale CLI in it
 # controls this machine's tailscaled through the socket. /tmp holds the PostgreSQL hasher's server.
 # OPERATOR_TOOLS tells each script that it runs inside the container.
-website_mount=()
-[ -z "${WEBSITE_CHECKOUT:-}" ] || website_mount=(-v "$WEBSITE_CHECKOUT:/website:ro")
-"${podman_run[@]}" --tmpfs /tmp -e OPERATOR_TOOLS=1 -v /run/tailscale/tailscaled.sock:/run/tailscale/tailscaled.sock "${website_mount[@]}" localhost/operator-tools "${@:-bash}"
+"${podman_run[@]}" --tmpfs /tmp -e OPERATOR_TOOLS=1 -v /run/tailscale/tailscaled.sock:/run/tailscale/tailscaled.sock localhost/operator-tools "${@:-bash}"

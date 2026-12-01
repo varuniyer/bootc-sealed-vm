@@ -34,7 +34,7 @@ RUN bash /install.sh
 FROM localhost/aws-cli AS operator-tools
 COPY tailscale/tailscale.repo postgresql/pgdg.repo /etc/yum.repos.d/
 COPY tailscale/RPM-GPG-KEY-tailscale postgresql/PGDG-RPM-GPG-KEY-AARCH64-RHEL /etc/pki/rpm-gpg/
-RUN --mount=type=bind,source=rhel.repo,target=/etc/yum.repos.d/rhel.repo --mount=type=secret,id=entitlement_certificate --mount=type=secret,id=entitlement_key dnf install -y --setopt=install_weak_deps=False bind-utils git-core httpd-tools postgresql17-server tailscale
+RUN --mount=type=bind,source=rhel.repo,target=/etc/yum.repos.d/rhel.repo --mount=type=secret,id=entitlement_certificate --mount=type=secret,id=entitlement_key dnf install -y --setopt=install_weak_deps=False bind-utils httpd-tools postgresql17-server tailscale
 COPY hash-postgresql-password /hash-postgresql-password
 ENV PATH=/usr/pgsql-17/bin:/usr/local/bin:/usr/sbin:/usr/bin
 

@@ -41,7 +41,7 @@ Every change to this repository, a one-line configuration edit included, takes a
 The secrets every boot reads reach the VM in one encrypted `pending-secrets` parameter, which `remove-boot-secrets.sh` removes once the VM has stored them (see [Verify PostgreSQL Access](#3-verify-postgresql-access) and [Secret Handling](#hardening)). After the removal, Parameter Store still records the public halves of the DKIM and Web Push keys the VM holds, and the SHA-256 of its relay password.
 
 ### 1. Prepare the Machine, Accounts, and Settings
-Install Podman and git, and connect the machine to your tailnet. `reserve-address.sh`, `create-codecommit-repositories.sh`, `provision.sh`, and `publish-tlsa.sh` each run themselves through `operator-tools.sh`, in a container of the operator-tools image, so the four scripts take only bash and Podman from the machine's own packages. A run builds that image from two stages of `Containerfile` and reuses layers it built in the last 24 hours while the base image and the layers' inputs are unchanged. It then removes the untagged images that carry RHEL bootc's `name` label, which come from an earlier build or a replaced base image.
+Install Podman, git, and the AWS CLI, and connect the machine to your tailnet. `reserve-address.sh`, `create-codecommit-repositories.sh`, `provision.sh`, and `publish-tlsa.sh` each run themselves through `operator-tools.sh`, in a container of the operator-tools image, so the four scripts take only bash and Podman from the machine's own packages. A run builds that image from two stages of `Containerfile` and reuses layers it built in the last 24 hours while the base image and the layers' inputs are unchanged. It then removes the untagged images that carry RHEL bootc's `name` label, which come from an earlier build or a replaced base image.
 
 The `aws-cli` stage adds AWS's latest CLI release to the signed base image, and `aws-cli/install.sh` accepts the release only under the signature of the key AWS publishes in the CLI's user guide. The `operator-tools` stage adds packages from the RHEL, PGDG, and Tailscale repositories the VM's image uses (see [Base Image](#architecture)). The container shares the machine's network, controls its tailscaled through the socket, and reads AWS credentials from `~/.aws`. `./operator-tools.sh` alone opens a shell in the operator-tools image at the repository root, and every `aws` command in this README runs in such a shell.
 
@@ -85,9 +85,20 @@ The script prompts for these secrets without echoing them:
 
 `provision.sh` keeps each secret and password hash out of argv, the environment, shell history, and local disk.
 
+Commit the edited settings, then create this repository's and the website's CodeCommit repositories and push `main` to each before the first `provision.sh` run. `create-codecommit-repositories.sh` creates the ones that are missing, outside the stack, so deleting the stack leaves them. A push before the stack exists starts no build.
+```bash
+./create-codecommit-repositories.sh
+git config credential.https://git-codecommit.<REGION>.amazonaws.com.helper '!aws codecommit credential-helper $@'
+git config credential.https://git-codecommit.<REGION>.amazonaws.com.UseHttpPath true
+git remote add codecommit https://git-codecommit.<REGION>.amazonaws.com/v1/repos/bootc-sealed-vm
+git push codecommit main
+```
+
+In the website's checkout, run the `git` commands with `<WEBSITE_REPOSITORY>` in place of `bootc-sealed-vm`. Each push runs the credential helper through the machine's own AWS CLI.
+
 ### 2. Provision the VM
 ```bash
-./provision.sh <WEBSITE_CHECKOUT>
+./provision.sh
 ```
 This script creates the VM, or updates the existing VM's parameters and reboots it when a value changed or secrets are pending, so the VM reads them at its next boot. A rerun with unchanged settings and secrets changes nothing. It adds a secret to `pending-secrets` only when the VM lacks its current value: the mail password's hash when the VM's Stalwart rejects the typed password over the tailnet, the DKIM key and the Web Push key when Parameter Store records no public half for them, and the relay password when its SHA-256 differs from the one Parameter Store records. While the VM does not answer over the tailnet, a rerun hashes the mail password again and reboots the VM.
 
@@ -97,16 +108,7 @@ Each role grants only what its holder does. The build instances' role reads the 
 
 KMS creates each of the three keys whose alias is missing: `alias/bootc-secureboot`, `alias/bootc-pcr`, and `alias/bootc-image`. When the `secureboot-certificate` parameter is missing, OpenSSL creates the Secure Boot certificate around the Secure Boot key's public half. Later runs reuse every key.
 
-The argument is the path to the website's checkout, which `operator-tools.sh` mounts read-only in the container. `provision.sh` runs `create-codecommit-repositories.sh`, which creates either CodeCommit repository, this repository's or the website's, while it is missing. When either has no `main` branch, `provision.sh` pushes `main` there from the matching checkout, and each push starts a build. The newer build ends the older one. The script waits for the VM AMI before creating the VM, and stops when a build ends without one.
-
-To push before the first `provision.sh` run, run `./create-codecommit-repositories.sh` first. The push starts no build, because the stack does not exist yet, and `provision.sh` starts one when it finds `main` and no VM AMI. To push, add this repository's CodeCommit repository as a remote:
-```bash
-git config credential.https://git-codecommit.<REGION>.amazonaws.com.helper '!aws codecommit credential-helper $@'
-git config credential.https://git-codecommit.<REGION>.amazonaws.com.UseHttpPath true
-git remote add codecommit https://git-codecommit.<REGION>.amazonaws.com/v1/repos/bootc-sealed-vm
-```
-
-In the website's checkout, run the same commands with `<WEBSITE_REPOSITORY>` in place of `bootc-sealed-vm`. Pushes to either remote run the credential helper through the machine's own AWS CLI.
+`provision.sh` stops before it asks for a secret when this repository's or the website's CodeCommit repository has no `main` branch (see [Prepare the Machine, Accounts, and Settings](#1-prepare-the-machine-accounts-and-settings)). While no VM AMI exists and no build is running, or when it made a new Secure Boot certificate, it starts a build. It waits for the VM AMI before creating the VM, and stops when the build ends without one.
 
 Before creating the VM, the script sets these records through deSEC's API. Each PATCH replaces the whole record list of every name and type it sets, so no stale value stays beside a new one.
 - A records for `<DOMAIN>`, `mail.<DOMAIN>`, `mta-sts.<DOMAIN>`, and every `WEBSITE_ALIAS_DOMAINS` domain, holding the `bootc-ip` address. The address remains after the VM and the stack are deleted, so the records stay valid across reprovisioning.
@@ -147,7 +149,7 @@ Stalwart replaces each upload's modification time with the upload time, and `ven
 Terminating the VM also deletes its EBS boot volume, and with it everything under `/var`: the PostgreSQL data, WebDAV files, mail, calendars, and contacts, Caddy's and Stalwart's certificates, and Tailscale state. Copy off anything you need first. To reprovision the VM:
 1. **Delete the old node from the Machines page of the Tailscale admin console**, so the new VM can register under the `bootc-sealed-vm` MagicDNS name.
 2. After `source region.sh` in the repository root, terminate the existing VM with `aws ec2 terminate-instances --instance-ids <INSTANCE_ID>`.
-3. Run `./provision.sh <WEBSITE_CHECKOUT>`.
+3. Run `./provision.sh`.
 4. Verify PostgreSQL access again (see [Verify PostgreSQL Access](#3-verify-postgresql-access)).
 5. Once Stalwart has its certificate, run `./publish-tlsa.sh` so the TLSA record pins the new VM's key.
 
@@ -260,7 +262,7 @@ bootc's composefs backend keeps the previous deployment as a second boot entry, 
 - `entitlement.sh`: Reads the entitlement for the operator-tools image's dnf step, and registers with Red Hat while none is stored (see [Prepare the Machine, Accounts, and Settings](#1-prepare-the-machine-accounts-and-settings)).
 - `aws-cli/`: Installer for AWS's signed CLI release, with AWS's public key (see [Prepare the Machine, Accounts, and Settings](#1-prepare-the-machine-accounts-and-settings)).
 - `reserve-address.sh`: Allocates the VM's address and sets its reverse DNS record (see [Prepare the Machine, Accounts, and Settings](#1-prepare-the-machine-accounts-and-settings)).
-- `create-codecommit-repositories.sh`: Creates this repository's and the website's CodeCommit repositories (see [Provision the VM](#2-provision-the-vm)).
+- `create-codecommit-repositories.sh`: Creates this repository's and the website's CodeCommit repositories (see [Prepare the Machine, Accounts, and Settings](#1-prepare-the-machine-accounts-and-settings)).
 - `publish-tlsa.sh`: Sets the DANE TLSA record from the certificate Stalwart serves on port 25 (see [Provision the VM](#2-provision-the-vm)).
 - `remove-boot-secrets.sh`: Removes the secrets from Parameter Store once the VM has read them (see [Verify PostgreSQL Access](#3-verify-postgresql-access)).
 - `desec.sh`: Helpers for deSEC's API, which `reserve-address.sh`, `provision.sh`, and `publish-tlsa.sh` source (see [Prepare the Machine, Accounts, and Settings](#1-prepare-the-machine-accounts-and-settings)).

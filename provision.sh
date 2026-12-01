@@ -13,13 +13,8 @@ MAIL_ALIAS_DOMAINS="varuniyer.info"
 TAILNET_DNS_NAME=tailbc280c.ts.net
 
 # operator-tools.sh runs this script in the operator-tools image, which supplies every tool it uses.
-# $1 is the website's checkout, which operator-tools.sh mounts read-only at /website.
 [ -n "${OPERATOR_TOOLS:-}" ] || \
-    {
-        WEBSITE_CHECKOUT=$(realpath -e "${1:?Pass the path to the website checkout.}")
-        export WEBSITE_CHECKOUT
-        exec "$PWD/operator-tools.sh" "./${0##*/}"
-    }
+    exec "$PWD/operator-tools.sh" "./${0##*/}"
 
 source "$PWD/build.env"
 source "$PWD/region.sh"
@@ -27,6 +22,14 @@ source "$PWD/read-secret.sh"
 source "$PWD/fetch-this-machine.sh"
 source "$PWD/desec.sh"
 source "$PWD/tailscale/wireguard-port.env"
+
+# Each build clones main from this repository's and the website's CodeCommit repositories.
+for codecommit_repository in "$REPOSITORY" "$WEBSITE_REPOSITORY"; do
+    if ! aws codecommit get-branch --repository-name "$codecommit_repository" --branch-name main >/dev/null; then
+        echo "The CodeCommit repository $codecommit_repository has no readable main branch. Run create-codecommit-repositories.sh and push main first (see README)." >&2
+        exit 1
+    fi
+done
 
 vm_name=bootc-vm
 # Only the first boot reads the Tailscale auth key and the PostgreSQL hash, so only the run that
@@ -174,18 +177,13 @@ secureboot_certificate_listed=$(list_build_parameter secureboot-certificate)
         aws ssm put-parameter --name "${BUILD_PARAMETER_PATH}secureboot-certificate" --type String --value "$secureboot_certificate" >/dev/null
     }
 
-# Each build clones main from this repository's and the website's CodeCommit repositories. The first
-# run pushes main from each checkout, and each push starts a build. A newer build ends an older one,
-# and a run that finds this repository's branch and no VM AMI starts one here.
-"$PWD/create-codecommit-repositories.sh"
-codecommit_url=https://git-codecommit.$AWS_DEFAULT_REGION.amazonaws.com/v1/repos
-codecommit_git=(git -c credential.helper='!aws codecommit credential-helper $@' -c credential.UseHttpPath=true)
-aws codecommit get-branch --repository-name "$WEBSITE_REPOSITORY" --branch-name main >/dev/null 2>&1 || \
-    "${codecommit_git[@]}" -C /website push "$codecommit_url/$WEBSITE_REPOSITORY" main
+# A newer build ends an older one, so a run starts a build only while no VM AMI exists and no build
+# is running. A build from before this run made the certificate may hold an earlier one, so a run
+# that made the certificate starts a build all the same.
+fetch_build_instance_ids() { aws ec2 describe-instances --filters "Name=tag:Name,Values=$BUILD_INSTANCE_NAME" Name=instance-state-name,Values=pending,running --query 'Reservations[].Instances[].InstanceId' --output text; }
 vm_ami_state=$(fetch_vm_ami State)
-existing_main_branch=$(aws codecommit get-branch --repository-name "$REPOSITORY" --branch-name main --query branch.branchName --output text 2>/dev/null) || \
-    "${codecommit_git[@]}" push "$codecommit_url/$REPOSITORY" main
-[ -z "$existing_main_branch" ] || [ -n "$vm_ami_state" ] || \
+build_instance_ids=$(fetch_build_instance_ids)
+[ -n "$vm_ami_state" ] || { [ -n "$secureboot_certificate_listed" ] && [ -n "$build_instance_ids" ]; } || \
     {
         build_state_machine_arn=$(fetch_stack_output BuildStateMachineArn)
         aws stepfunctions start-execution --state-machine-arn "$build_state_machine_arn" >/dev/null
@@ -194,8 +192,8 @@ existing_main_branch=$(aws codecommit get-branch --repository-name "$REPOSITORY"
 until [ "$vm_ami_state" = available ]; do
     sleep 60
     vm_ami_state=$(fetch_vm_ami State)
-    build_instances=$(aws ec2 describe-instances --filters "Name=tag:Name,Values=$BUILD_INSTANCE_NAME" Name=instance-state-name,Values=pending,running --query 'Reservations[].Instances[].InstanceId' --output text)
-    if [ -z "$vm_ami_state" ] && [ -z "$build_instances" ]; then
+    build_instance_ids=$(fetch_build_instance_ids)
+    if [ -z "$vm_ami_state" ] && [ -z "$build_instance_ids" ]; then
         account_id=$(aws sts get-caller-identity --query Account --output text)
         echo "The build ended without a VM AMI. Read its log in s3://bootc-build-logs-$account_id/$BUILD_LOG." >&2
         exit 1
