@@ -43,7 +43,7 @@ ENV PATH=/usr/pgsql-17/bin:/usr/local/bin:/usr/sbin:/usr/bin
 # target compiles every .te in /selinux, and the rootfs stage and setup.sh take every .pp it makes.
 FROM base AS selinux-modules
 RUN --mount=type=bind,source=rhel.repo,target=/etc/yum.repos.d/rhel.repo --mount=type=secret,id=entitlement_certificate --mount=type=secret,id=entitlement_key dnf install -y --setopt=install_weak_deps=False selinux-policy-devel
-COPY caddy/caddy.te caddy/caddy.fc postgresql/postgresql_local.te postgresql/postgresql_local.fc stalwart/stalwart.te stalwart/stalwart.fc tailscale/tailscaled.te tailscale/tailscaled.fc /selinux/
+COPY caddy/caddy.te caddy/caddy.fc postgresql/postgresql_local.te postgresql/postgresql_local.fc stalwart/stalwart.te stalwart/stalwart.fc tailscale/tailscaled.te tailscale/tailscaled.fc phc/chronyd_local.te nftables_local.te /selinux/
 RUN make -C /selinux -f /usr/share/selinux/devel/Makefile
 
 
@@ -71,6 +71,9 @@ COPY kargs.d/panic.toml     /usr/lib/bootc/kargs.d/panic.toml
 COPY sysctl.d/kernel-restrictions.conf /usr/lib/sysctl.d/kernel-restrictions.conf
 COPY modprobe.d/unused-modules.conf /usr/lib/modprobe.d/unused-modules.conf
 COPY modules-load.d/vfat.conf /usr/lib/modules-load.d/vfat.conf
+COPY modules-load.d/ena.conf /usr/lib/modules-load.d/ena.conf
+COPY phc/90-ptp-ena.rules   /usr/lib/udev/rules.d/90-ptp-ena.rules
+COPY phc/chrony.conf        /etc/chrony.conf
 COPY caddy/Caddyfile        /etc/caddy/Caddyfile
 COPY journald.conf          /etc/systemd/journald.conf
 COPY service-restrictions.conf           /usr/lib/systemd/service-restrictions.conf
@@ -95,10 +98,15 @@ COPY containers/sigpolicy.toml /usr/lib/bootc/install/sigpolicy.toml
 COPY postgresql/postgresql.conf postgresql/pg_hba.conf /etc/postgresql/
 COPY postgresql/bootstrap.sql /usr/share/boot-postgresql/
 
-COPY setup.sh boot-configuration.sh aws-api.sh fetch-parameter.sh ecr-login.sh var/repart-var.sh tailscale/boot-tailscale.sh postgresql/boot-postgresql.sh postgresql/bootstrap.sh stalwart/stalwart-apply.sh /opt/scripts/
-COPY boot-configuration.service modules-disabled.service tailscale/boot-tailscale.service postgresql/boot-postgresql.service postgresql/postgresql.service caddy/caddy.service caddy/caddy.socket stalwart/stalwart.service stalwart/stalwart-apply.service /usr/lib/systemd/system/
+COPY setup.sh boot-configuration.sh aws-api.sh fetch-parameter.sh ecr-login.sh var/repart-var.sh phc/enable-phc.sh tailscale/boot-tailscale.sh postgresql/boot-postgresql.sh postgresql/bootstrap.sh stalwart/stalwart-apply.sh /opt/scripts/
+COPY boot-configuration.service modules-disabled.service phc/enable-phc.service tailscale/boot-tailscale.service postgresql/boot-postgresql.service postgresql/postgresql.service caddy/caddy.service caddy/caddy.socket stalwart/stalwart.service stalwart/stalwart-apply.service /usr/lib/systemd/system/
 COPY boot-configuration-capabilities.conf /usr/lib/systemd/system/boot-configuration.service.d/zz-capabilities.conf
 COPY stalwart/stalwart-capabilities.conf /usr/lib/systemd/system/stalwart.service.d/zz-capabilities.conf
+COPY phc/enable-phc-capabilities.conf /usr/lib/systemd/system/enable-phc.service.d/zz-capabilities.conf
+COPY phc/chronyd-phc.conf /usr/lib/systemd/system/chronyd.service.d/zz-phc.conf
+COPY phc/chronyd-capabilities.conf /usr/lib/systemd/system/chronyd.service.d/zz-capabilities.conf
+COPY nftables-capabilities.conf /usr/lib/systemd/system/nftables.service.d/zz-capabilities.conf
+COPY nftables-address-families.conf /usr/lib/systemd/system/nftables.service.d/address-families.conf
 # The Tailscale RPM owns /usr/lib/systemd/system/tailscaled.service, and a unit in /etc/systemd/system replaces it.
 COPY tailscale/tailscaled.service /etc/systemd/system/tailscaled.service
 COPY tailscale/nftables-wireguard-port.conf /usr/lib/systemd/system/nftables.service.d/wireguard-port.conf

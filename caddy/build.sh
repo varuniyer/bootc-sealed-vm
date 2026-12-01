@@ -22,9 +22,10 @@ export PATH=/go/bin:$PATH CGO_ENABLED=0 GOTOOLCHAIN=local
 hash -r
 
 # Caddy's release builds a module that requires Caddy at the tag, inside the checkout, which stamps
-# the commit into the binary. .goreleaser.yml holds these steps and flags.
-mkdir /caddy/release-module
-cd /caddy/release-module
+# the commit into the binary. Caddy's .gitignore lists caddy-build, so Go stamps the checkout as
+# unmodified. .goreleaser.yml holds these steps and flags.
+mkdir /caddy/caddy-build
+cd /caddy/caddy-build
 cp ../cmd/caddy/main.go .
 go mod init caddy
 go mod edit -require="github.com/caddyserver/caddy/v2@$tag"
@@ -32,7 +33,7 @@ go mod tidy
 # The module proxy's copy of Caddy must equal the signed checkout, and the tag's go.sum must pin
 # every other module the build takes.
 proxy_module_directory=$(go list -m -f '{{.Dir}}' github.com/caddyserver/caddy/v2)
-diff -r --exclude=.git --exclude=release-module /caddy "$proxy_module_directory"
+diff -r --exclude=.git --exclude=caddy-build /caddy "$proxy_module_directory"
 unpinned=$(grep -vxFf /caddy/go.sum go.sum | grep -v "^github.com/caddyserver/caddy/v2 $tag" || true)
 [ -z "$unpinned" ]
 go build -trimpath -mod=readonly -ldflags '-s -w' -tags nobadger,nomysql,nopgx -o /build/caddy

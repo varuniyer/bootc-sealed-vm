@@ -352,7 +352,8 @@ else
     # pull its image. A hop limit of 1 keeps the role's credentials from anything behind a NAT.
     vm_ami_id=$(fetch_vm_ami ImageId)
     vm_interface=$(fetch_stack_output VmInterface)
-    aws ec2 run-instances --image-id "$vm_ami_id" --instance-type "$VM_INSTANCE_TYPE" --network-interfaces "NetworkInterfaceId=$vm_interface,DeviceIndex=0" --iam-instance-profile Name=bootc-vm \
+    vm_placement_group=$(fetch_stack_output VmPlacementGroup)
+    aws ec2 run-instances --image-id "$vm_ami_id" --instance-type "$VM_INSTANCE_TYPE" --network-interfaces "NetworkInterfaceId=$vm_interface,DeviceIndex=0" --placement "GroupName=$vm_placement_group" --iam-instance-profile Name=bootc-vm \
         --block-device-mappings "DeviceName=/dev/sda1,Ebs={VolumeSize=$VM_BOOT_VOLUME_SIZE,VolumeType=gp3}" --metadata-options HttpTokens=required,HttpPutResponseHopLimit=1 --tag-specifications "ResourceType=instance,Tags=[{Key=Name,Value=$vm_name}]" >/dev/null
 fi
 

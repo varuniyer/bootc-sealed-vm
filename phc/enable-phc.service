@@ -1,0 +1,17 @@
+[Unit]
+Description=Enable the ENA driver's PTP hardware clock
+# The reload resets the network device, so it finishes before NetworkManager configures the interface.
+Wants=network-pre.target
+Before=network-pre.target
+After=systemd-modules-load.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/scripts/enable-phc.sh
+RemainAfterExit=yes
+TimeoutStartSec=30
+
+RestrictAddressFamilies=AF_NETLINK
+
+[Install]
+WantedBy=multi-user.target

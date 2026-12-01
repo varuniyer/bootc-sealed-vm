@@ -1,0 +1,8 @@
+policy_module(nftables_local, 1.0.0)
+
+# service-restrictions.conf sets NoNewPrivileges, under which systemd enters a domain only with
+# nnp_transition, and RHEL's policy grants init_t none into iptables_t, which nft runs in.
+gen_require(`
+	type iptables_t;
+')
+init_nnp_daemon_domain(iptables_t)

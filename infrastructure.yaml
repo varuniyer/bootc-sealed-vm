@@ -384,6 +384,12 @@ Resources:
           FromPort: !Ref WireguardPort
           ToPort: !Ref WireguardPort
           CidrIp: 0.0.0.0/0
+  # AWS provides the PTP hardware clock, the VM's time source, to instances in a precision time
+  # placement group.
+  VmPlacementGroup:
+    Type: AWS::EC2::PlacementGroup
+    Properties:
+      Strategy: precision-time
   # The network interface remains after the VM is deleted and holds the address that
   # reserve-address.sh allocates, so a new VM has the address from its first packet.
   VmInterface:
@@ -408,3 +414,5 @@ Outputs:
     Value: !Ref BuildStateMachine
   VmInterface:
     Value: !Ref VmInterface
+  VmPlacementGroup:
+    Value: !Ref VmPlacementGroup

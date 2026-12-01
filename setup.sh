@@ -33,6 +33,10 @@ systemctl mask bootc-generic-growpart.service
 # irqbalance.service sets PrivateUsers, and kernel-restrictions.conf allows no user namespace, so it
 # fails at every boot. The VM has one vCPU, which leaves no interrupts to balance.
 systemctl mask irqbalance.service
+# NetworkManager-dispatcher runs its scripts as root on network changes, and the VM needs none of them.
+# Nothing logs in, kexec is disabled, the disk has no LVM or RAID, and nothing uses fwupd, udisks2, or
+# rpm-ostree.
+systemctl mask NetworkManager-dispatcher.service getty@.service kdump.service lvm2-monitor.service lvm2-lvmpolld.socket dm-event.socket fwupd.service fwupd-refresh.timer udisks2.service rpm-ostree-countme.timer raid-check.timer
 # systemd-sysext and systemd-confext merge extensions from /var/lib/extensions and /var/lib/confexts
 # over /usr and /etc before sysinit.target. The image contains none, and the composefs digest covers
 # no file on /var.
@@ -68,8 +72,8 @@ chmod 0640 /etc/caddy/Caddyfile
 groupadd -r pghash
 usermod -aG pghash postgres
 
-# Every unit this repository provides links the shared restrictions.
-for unit in boot-configuration modules-disabled boot-tailscale boot-postgresql tailscaled caddy postgresql stalwart-apply stalwart; do
+# Every unit this repository provides links the shared restrictions, and so do chronyd and nftables.
+for unit in boot-configuration modules-disabled enable-phc boot-tailscale boot-postgresql tailscaled caddy postgresql stalwart-apply stalwart chronyd nftables; do
     mkdir -p /usr/lib/systemd/system/$unit.service.d
     ln -s ../../service-restrictions.conf /usr/lib/systemd/system/$unit.service.d/service-restrictions.conf
 done
@@ -83,6 +87,8 @@ for unit in boot-configuration boot-postgresql postgresql; do
     ln -s ../../pgdata.conf /usr/lib/systemd/system/$unit.service.d/pgdata.conf
 done
 
-systemctl enable nftables tailscaled boot-tailscale caddy.socket caddy postgresql stalwart modules-disabled bootc-fetch-apply-updates.timer
+# 90-ptp-ena.rules starts chronyd.
+systemctl disable chronyd
+systemctl enable nftables enable-phc tailscaled boot-tailscale caddy.socket caddy postgresql stalwart modules-disabled bootc-fetch-apply-updates.timer
 
 bootc container lint

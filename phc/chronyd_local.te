@@ -1,0 +1,7 @@
+policy_module(chronyd_local, 1.0.0)
+
+# RHEL's policy lets chronyd_restricted_t open no clock device, and chronyd reads /dev/ptp_ena.
+gen_require(`
+	type chronyd_restricted_t;
+')
+dev_read_realtime_clock(chronyd_restricted_t)
