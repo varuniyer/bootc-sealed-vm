@@ -234,7 +234,7 @@ bootc's composefs backend keeps the previous deployment as a second boot entry, 
 
 ### Network
 
-- **Network**: `nftables` loads a static default-drop ruleset. The ruleset admits inbound traffic only on the web ports, SMTP on 25, and the WireGuard UDP port, plus DHCP replies and rate-limited ICMP echo requests, and it drops every TCP packet that carries IP options. It admits outbound traffic only for DHCP, DNS, HTTPS, the relay's port 465 from Stalwart's user alone, Tailscale ports, and ICMP. It drops IPv6 on every path, loopback included. Only root can reach IMDS, which serves the instance role's credentials. The `bootc-vm` security group holds the same inbound allowlist outside the VM. `tailscaled` runs in userspace networking mode, so no tunnel interface exists and it never alters the VM's nftables rules.
+- **Network**: `nftables` loads a static default-drop ruleset. The ruleset admits inbound traffic only on the web ports, SMTP on 25, and the WireGuard UDP port, plus DHCP replies and rate-limited ICMP echo requests, and it drops every TCP packet that carries IP options. It admits outbound traffic only for DHCP, DNS, HTTPS, the relay's port 465 from Stalwart's user alone, Tailscale ports, and ICMP. It drops IPv6 on every path, loopback included. Only root can reach IMDS, which serves the instance role's credentials. The `bootc-vm` security group holds the same inbound allowlist outside the VM. `tailscaled` runs in userspace networking mode, so no tunnel interface exists and it never alters the VM's nftables rules. `sysctl.d/socket-buffers.conf` raises the kernel's socket buffer limits to the 7 MiB that `tailscaled` requests.
 
 ### Services
 
@@ -296,7 +296,7 @@ bootc's composefs backend keeps the previous deployment as a second boot entry, 
 - `var/`: The encrypted `/var` partition (see [Hardening](#hardening)): `50-var.conf` (its `systemd-repart` definition), `repart-var.sh` and `repart-var.conf` (the `systemd-repart.service` drop-in that runs it on the disk that holds the root partition), `crypttab`, and `cryptsetup-after-repart.conf` (orders the unlock after `systemd-repart`).
 - `setup-root-conf.toml`: The initramfs's `/etc` and `/var` mounts (see [Stateless Configuration](#architecture)).
 - `kargs.d/`: Kernel arguments that the build puts on the UKI's command line.
-- `sysctl.d/kernel-restrictions.conf`, `modprobe.d/unused-modules.conf`, `modules-load.d/vfat.conf`, `modules-disabled.service`: Kernel settings, the module blocklist, and the unit that stops module loading (see [Hardening](#hardening)).
+- `sysctl.d/kernel-restrictions.conf`, `sysctl.d/socket-buffers.conf`, `modprobe.d/unused-modules.conf`, `modules-load.d/vfat.conf`, `modules-disabled.service`: Kernel settings, the module blocklist, and the unit that stops module loading (see [Hardening](#hardening)).
 - `phc/`, `modules-load.d/ena.conf`: The clock (see [Clock](#hardening)): `enable-phc.{sh,service}` and its capability drop-in, the udev rule `90-ptp-ena.rules`, `chrony.conf`, `chronyd-phc.conf` and `chronyd-capabilities.conf` (the `chronyd.service` drop-ins), and `chronyd_local.te`.
 - `nftables.conf`, `nftables-capabilities.conf`, `nftables-address-families.conf`, `nftables_local.te`, `fstab`, `journald.conf`: The firewall ruleset with nftables' drop-ins and SELinux module, `/var`'s mount options, and journald's console forwarding (see [Hardening](#hardening)).
 - `service-restrictions.conf`: Shared systemd service restrictions (see [Hardening](#hardening)).

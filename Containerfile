@@ -69,6 +69,7 @@ COPY kargs.d/heap.toml      /usr/lib/bootc/kargs.d/heap.toml
 COPY kargs.d/page-shuffle.toml /usr/lib/bootc/kargs.d/page-shuffle.toml
 COPY kargs.d/panic.toml     /usr/lib/bootc/kargs.d/panic.toml
 COPY sysctl.d/kernel-restrictions.conf /usr/lib/sysctl.d/kernel-restrictions.conf
+COPY sysctl.d/socket-buffers.conf /usr/lib/sysctl.d/socket-buffers.conf
 COPY modprobe.d/unused-modules.conf /usr/lib/modprobe.d/unused-modules.conf
 COPY modules-load.d/vfat.conf /usr/lib/modules-load.d/vfat.conf
 COPY modules-load.d/ena.conf /usr/lib/modules-load.d/ena.conf
