@@ -10,7 +10,7 @@ COPY spam-filter-rules.json.gz /stalwart/
 # build.sh builds Caddy from its latest release tag, which it accepts only under a maintainer's
 # signature, and only when its binary equals the release binary.
 FROM base AS caddy-build
-COPY caddy/build.sh caddy/allowed_signers caddy/google-linux-signing-key.pub /
+COPY fetch-url.sh caddy/build.sh caddy/allowed_signers caddy/google-linux-signing-key.pub /
 RUN --mount=type=bind,source=rhel.repo,target=/etc/yum.repos.d/rhel.repo --mount=type=secret,id=entitlement_certificate --mount=type=secret,id=entitlement_key bash /build.sh
 
 

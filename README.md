@@ -272,6 +272,7 @@ bootc's composefs backend keeps the previous deployment as a second boot entry, 
 - `build.env`: The names `provision.sh` shares with `build-and-publish.sh` or the stack: the VM AMI, this repository's ECR and CodeCommit repositories, the website's CodeCommit repository, the key aliases, the build's secrets, the build instances' name, the build log's key, and the two parameter paths.
 - `region.sh`: Sets the AWS region for every script that runs the AWS CLI (see [Prepare the Machine, Accounts, and Settings](#1-prepare-the-machine-accounts-and-settings)).
 - `fetch-secret.sh`: The Secrets Manager read that `entitlement.sh` and `build-and-publish.sh` source.
+- `fetch-url.sh`: The download with retries that `build-and-publish.sh` and `caddy/build.sh` source.
 - `infrastructure.yaml`: The CloudFormation template for the resources that remain when the VM is deleted (see [Provision the VM](#2-provision-the-vm)).
 - `build-and-publish.sh`: The build that each build instance runs (see [Builds](#architecture)).
 - `seal.sh`: Prepares and attaches the Secure Boot and PCR signatures inside the sealing-tools image (see [Signing Keys](#hardening)).

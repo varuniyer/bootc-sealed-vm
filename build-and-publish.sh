@@ -7,6 +7,7 @@ dnf install -y -q podman skopeo jq gh openssl python3-virt-firmware
 source "$PWD/build.env"
 source "$PWD/region.sh"
 source "$PWD/fetch-secret.sh"
+source "$PWD/fetch-url.sh"
 
 # The token reaches curl through its configuration on stdin, so it stays out of argv.
 build_instance_id=$(curl -sSf -X PUT -H 'X-aws-ec2-metadata-token-ttl-seconds: 60' http://169.254.169.254/latest/api/token | \
@@ -20,20 +21,17 @@ older_build_instance_ids=$(aws ec2 describe-instances --filters "Name=tag:Name,V
 
 bash tailscale/apply-policy.sh
 
-# Calls GitHub with the curl arguments given, and repeats a failed request up to three times.
-# --retry-all-errors covers the statuses that --retry leaves out, like 618.
-call_github() { curl -sSfL --retry 3 --retry-all-errors "$@"; }
 # Downloads the asset $3 of the release $2 of the GitHub repository $1, and accepts it only when its
 # attestation shows that the GitHub repository's workflow $4 built it from the ref $5. GitHub serves a
 # public repository's attestations without a login.
 fetch_attested() {
     local hash
-    call_github -o "$3" "https://github.com/$1/releases/download/$2/$3"
+    fetch_url -o "$3" "https://github.com/$1/releases/download/$2/$3"
     hash=$(sha256sum "$3" | cut -d' ' -f1)
-    call_github "https://api.github.com/repos/$1/attestations/sha256:$hash" | jq -c '.attestations[].bundle' > "$3.jsonl"
+    fetch_url "https://api.github.com/repos/$1/attestations/sha256:$hash" | jq -c '.attestations[].bundle' > "$3.jsonl"
     gh attestation verify "$3" --bundle "$3.jsonl" --repo "$1" --signer-workflow "$1/.github/workflows/$4" --source-ref "$5"
 }
-fetch_latest_release_tag() { call_github "https://api.github.com/repos/$1/releases/latest" | jq -er .tag_name; }
+fetch_latest_release_tag() { fetch_url "https://api.github.com/repos/$1/releases/latest" | jq -er .tag_name; }
 # The instance cloned the website's main to /root/website (see infrastructure.yaml), and its
 # Containerfile pins each base image by digest. The rootfs stage copies the built tree from site/.
 podman build --layers=false -o site /root/website
@@ -45,7 +43,7 @@ cli_tag=$(fetch_latest_release_tag stalwartlabs/cli)
 fetch_attested stalwartlabs/cli "$cli_tag" stalwart-cli-aarch64-unknown-linux-gnu.tar.xz release.yml "refs/tags/$cli_tag"
 # The spam filter's rule set carries no signature or attestation. The image accepts it because a bad
 # rule set can at worst misfile or reject mail.
-call_github -O https://github.com/stalwartlabs/spam-filter/releases/latest/download/spam-filter-rules.json.gz
+fetch_url -O https://github.com/stalwartlabs/spam-filter/releases/latest/download/spam-filter-rules.json.gz
 
 redhat_credentials=$(fetch_secret "$REDHAT_CREDENTIALS_SECRET")
 RHSM_ENTITLEMENT_CERTIFICATE=$(fetch_secret "$ENTITLEMENT_CERTIFICATE_SECRET")
