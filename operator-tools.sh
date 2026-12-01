@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Runs a command, or a shell, in the operator-tools image, which every run builds from Red Hat's
-# signed base image and signed packages. This machine supplies only bash, Podman, its tailscaled,
+# Runs a command, or a shell, in the operator-tools image, which a run builds from Red Hat's signed
+# base image and signed packages. This machine supplies only bash, Podman, its tailscaled,
 # ~/.aws, and for provision.sh the website's checkout, whose path WEBSITE_CHECKOUT holds.
 
 podman login --get-login registry.redhat.io >/dev/null 2>&1 || \
@@ -19,14 +19,18 @@ mkdir -p "$run_directory/entitlement" "$run_directory/config/containers/registri
 cp containers/sigstore-attachments.yaml "$run_directory/config/containers/registries.d/"
 XDG_CONFIG_HOME=$run_directory/config podman pull -q --signature-policy containers/base-image-policy.json registry.redhat.io/rhel10/rhel-bootc:latest >/dev/null
 
-# The base image's /home is a symbolic link, so the checkout mounts at /repository.
-podman_build=(podman build -q --layers=false --pull=never -f Containerfile)
+# Podman reuses each layer built in the last 24 hours while the base image and the layer's inputs
+# are unchanged. The base image's /home is a symbolic link, so the checkout mounts at /repository.
+podman_build=(podman build -q --layers --cache-ttl=24h --pull=never -f Containerfile)
 podman_run=(podman run --rm -it --pull=never --log-driver=none --network=host --security-opt label=disable -v "$PWD:/repository" -w /repository -v "$HOME/.aws:/root/.aws")
 # entitlement.sh leaves the builds' entitlement certificate and key on the run's tmpfs directory. The
 # tmpfs mounts hold the registration it makes while Secrets Manager holds no valid certificate.
 "${podman_build[@]}" --target aws-cli -t localhost/aws-cli . >/dev/null
 "${podman_run[@]}" -e SMDEV_CONTAINER_OFF=1 --tmpfs /etc/pki/consumer --tmpfs /etc/pki/entitlement -v "$run_directory/entitlement:/entitlement" localhost/aws-cli ./entitlement.sh
 "${podman_build[@]}" --target operator-tools -t localhost/operator-tools --secret "id=entitlement_certificate,src=$run_directory/entitlement/certificate" --secret "id=entitlement_key,src=$run_directory/entitlement/key" . >/dev/null
+# Each image built on the base image carries its name label, so the prune removes only the untagged
+# ones among them, the base images that a newer one replaced included.
+podman image prune -f --filter label=name=rhel10/rhel-bootc >/dev/null
 
 # The container shares this machine's network, so it reaches the tailnet, and the tailscale CLI in it
 # controls this machine's tailscaled through the socket. /tmp holds the PostgreSQL hasher's server.
