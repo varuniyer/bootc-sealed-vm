@@ -60,9 +60,9 @@ dracut --no-hostonly --force --kver "$kernel_version" /usr/lib/modules/"$kernel_
 # seal.sh's build_uki reads them.
 bootc container split-kernel-and-rootfs --rootfs / --output /kernel
 
-# The base image contains group-writable files that its own RPMs declare 0644,
-# and a umask-002 checkout makes COPY'd files group-writable.
-find /usr /etc /opt \( -type f -o -type d \) -perm /022 -exec chmod go-w {} +
+# The base image contains group-writable files that its own RPMs declare 0644, and a umask-002 checkout
+# makes COPY'd files group-writable. -writable skips rhel.repo, which is mounted read-only.
+find /usr /etc /opt \( -type f -o -type d \) -perm /022 -writable -exec chmod go-w {} +
 
 chown root:caddy /etc/caddy/Caddyfile
 chmod 0640 /etc/caddy/Caddyfile
