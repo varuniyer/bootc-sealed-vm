@@ -147,6 +147,22 @@ Resources:
       Roles:
         - !Ref BuildRole
 
+  # Nothing connects to a build instance, and every service the build calls answers on 80 or 443.
+  # Security groups do not filter DNS to the VPC's resolver or IMDS.
+  BuildSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupName: bootc-build
+      GroupDescription: Outbound web traffic from the build instances
+      SecurityGroupEgress:
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 0.0.0.0/0
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 0.0.0.0/0
   # Each build runs on its own instance, which Fedora's cloud image boots with podman's needs met: a
   # current kernel and cgroups v2. A hop limit of 1 keeps the role's credentials from the build's
   # containers. provision.sh records the AMI to boot under the build-instance-ami-id parameter.
@@ -157,6 +173,8 @@ Resources:
       LaunchTemplateData:
         ImageId: !Sub resolve:ssm:${BuildParameterPath}build-instance-ami-id
         InstanceType: !Ref BuildInstanceType
+        SecurityGroupIds:
+          - !GetAtt BuildSecurityGroup.GroupId
         IamInstanceProfile:
           Arn: !GetAtt BuildInstanceProfile.Arn
         InstanceInitiatedShutdownBehavior: terminate
