@@ -7,6 +7,16 @@ ADD stalwart-aarch64-unknown-linux-gnu.tar.gz stalwart-cli-aarch64-unknown-linux
 COPY spam-filter-rules.json.gz /stalwart/
 
 
+# check-plan.sh fails unless this Stalwart release stores every value plan.jq sets, in a new store and
+# in one that the previous image's Stalwart made. build-and-publish.sh builds this stage first.
+FROM base AS stalwart-check
+COPY --chmod=0755 --from=stalwart /stalwart/stalwart /stalwart/stalwart-cli-aarch64-unknown-linux-gnu/stalwart-cli /usr/bin/
+COPY previous-stalwart/ /previous/
+COPY stalwart/config.json /etc/stalwart/config.json
+COPY stalwart/plan.jq stalwart/check-plan.jq stalwart/check-plan.sh /check/
+RUN bash /check/check-plan.sh
+
+
 # build.sh builds Caddy from its latest release tag, which it accepts only under a maintainer's
 # signature, and only when its binary equals the release binary.
 FROM base AS caddy-build

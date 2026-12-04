@@ -15,19 +15,18 @@ if [ ! -f "$logged_in_file" ]; then
     touch "$logged_in_file"
 fi
 
-# serve --https needs the netmap's certificate domains, which arrive with the node's IPs.
+# tailscale serve exits unless the node is running or starting, which it is once it holds its IPs.
 until tailscale ip -4 >/dev/null 2>&1; do sleep 1; done
 
 # Serve configuration persists in tailscaled state, so every boot resets it to match this file.
+# PostgreSQL and Stalwart end each connection's TLS under the tailnet CA (see boot-configuration.sh).
 tailscale serve reset
 tailscale serve --bg --tcp 5432 tcp://127.0.0.1:5432
-# Stalwart's HTTP listener (JMAP, CalDAV, CardDAV, WebDAV), IMAP, and submission listen in plaintext
-# on loopback.
-tailscale serve --bg --https 443 http://127.0.0.1:9000
 # Stalwart's loopback listeners require a PROXY header, which names the client's tailnet address
-# (see plan.jq).
-tailscale serve --bg --tls-terminated-tcp 993 --proxy-protocol 2 tcp://127.0.0.1:143
-tailscale serve --bg --tls-terminated-tcp 465 --proxy-protocol 2 tcp://127.0.0.1:587
+# (see plan.jq). 443 serves JMAP, CalDAV, CardDAV, and WebDAV.
+tailscale serve --bg --tcp 443 --proxy-protocol 2 tcp://127.0.0.1:8443
+tailscale serve --bg --tcp 993 --proxy-protocol 2 tcp://127.0.0.1:993
+tailscale serve --bg --tcp 465 --proxy-protocol 2 tcp://127.0.0.1:465
 # publish-tlsa.sh reads Stalwart's own certificate here for the DANE TLSA record, because many
 # networks block outbound port 25.
 tailscale serve --bg --tcp 25 --proxy-protocol 2 tcp://127.0.0.1:25

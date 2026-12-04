@@ -33,22 +33,29 @@
     "domainId": "#domain",
     "credentials": {"0": {"@type": "Password", "secret": $mail_password_hash}}
   }}},
-  # Only port 25 accepts connections from the internet, and tailscale serve terminates TLS for the
-  # loopback listeners. Every tailnet client arrives from 127.0.0.1, so tailscale serve sends its
-  # address in a PROXY header, which the listeners require from 127.0.0.1, and a ban covers it alone.
+  # Stalwart serves this certificate to clients that ask for the VM's MagicDNS name, and the ACME
+  # certificate for mail.<DOMAIN> to the rest. boot-configuration.sh issues it on every boot, and
+  # Stalwart reads both files again whenever it loads its certificates.
+  {"@type": "upsert", "object": "Certificate", "matchOn": ["certificate"], "value": {"tailnet": {
+    "certificate": {"@type": "File", "filePath": "/run/stalwart/tailnet-certificate"},
+    "privateKey": {"@type": "File", "filePath": "/run/stalwart/tailnet-key"}
+  }}},
+  # Only port 25 accepts connections from the internet. Every tailnet client arrives from 127.0.0.1,
+  # so tailscale serve sends its address in a PROXY header, which the listeners require from
+  # 127.0.0.1, and a ban covers it alone. The listener on 9000 answers Caddy's ACME requests.
   {"@type": "reconcile", "object": "NetworkListener", "matchOn": ["name"], "value": {
     "smtp": {"name": "smtp", "protocol": "smtp", "bind": {"0.0.0.0:25": true}, "overrideProxyTrustedNetworks": {"127.0.0.1": true}},
-    "submission": {"name": "submission", "protocol": "smtp", "bind": {"127.0.0.1:587": true}, "useTls": false, "overrideProxyTrustedNetworks": {"127.0.0.1": true}},
-    "imap": {"name": "imap", "protocol": "imap", "bind": {"127.0.0.1:143": true}, "useTls": false, "overrideProxyTrustedNetworks": {"127.0.0.1": true}},
+    "submission": {"name": "submission", "protocol": "smtp", "bind": {"127.0.0.1:465": true}, "useTls": true, "implicitTls": true, "overrideProxyTrustedNetworks": {"127.0.0.1": true}},
+    "imap": {"name": "imap", "protocol": "imap", "bind": {"127.0.0.1:993": true}, "useTls": true, "implicitTls": true, "overrideProxyTrustedNetworks": {"127.0.0.1": true}},
+    "https": {"name": "https", "protocol": "http", "bind": {"127.0.0.1:8443": true}, "useTls": true, "implicitTls": true, "overrideProxyTrustedNetworks": {"127.0.0.1": true}},
     "http": {"name": "http", "protocol": "http", "bind": {"127.0.0.1:9000": true}}
   }},
-  # tailscale serve sets X-Forwarded-For to the client's tailnet address, replacing any value the
-  # client sent.
-  {"@type": "update", "object": "Http", "value": {"clientIpSource": "xForwardedFor"}},
+  # The client's address comes from the PROXY header, and a client writes its own X-Forwarded-For.
+  # Stalwart keeps the setting in its store, so the plan states it.
+  {"@type": "update", "object": "Http", "value": {"clientIpSource": "peer"}},
   # Stalwart's default keeps a failed-login ban forever, and the running server has no admin to
   # remove one.
   {"@type": "update", "object": "Security", "value": {"authBanPeriod": 3600000}},
-  {"@type": "update", "object": "Imap", "value": {"allowPlainTextAuth": true}},
   # Stalwart advertises Web Push with VAPID (RFC 9749), which mail clients' JMAP push needs, only
   # while the Web Push key is set.
   {"@type": "update", "object": "Jmap", "value": {
@@ -56,7 +63,7 @@
     "webPushContact": "mailto:postmaster@\($domain)"
   }},
   {"@type": "update", "object": "MtaStageAuth", "value": {
-    "saslMechanisms": {"match": {"0": {"if": "local_port == 587", "then": "[plain, login]"}}, "else": "false"}
+    "saslMechanisms": {"match": {"0": {"if": "local_port == 465", "then": "[plain, login]"}}, "else": "false"}
   }},
   # Stalwart sends no DMARC, SPF, DKIM, or TLS reports, so the VM sends only the mailbox's own mail.
   # Reports about this domain go wherever its _dmarc and _smtp._tls records say.
@@ -82,8 +89,7 @@
     "host": "smtp.forwardemail.net",
     "port": 465,
     "implicitTls": true,
-    "authUsername": $mailbox_address,
-    "authSecret": {"@type": "File", "filePath": "/run/stalwart/relay-password"}
+    "auth": {"@type": "Basic", "username": $mailbox_address, "secret": {"@type": "File", "filePath": "/run/stalwart/relay-password"}}
   }}},
   {"@type": "update", "object": "MtaOutboundStrategy", "value": {
     "route": {"match": {"0": {"if": "is_local_domain(rcpt_domain)", "then": "'local'"}}, "else": "'relay'"},

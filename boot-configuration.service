@@ -17,5 +17,5 @@ StateDirectory=boot-configuration
 StateDirectoryMode=0700
 
 IPAddressAllow=any
-ReadWritePaths=/run/caddy /run/stalwart /etc/pki/containers
-NoExecPaths=/run/boot-postgresql /run/caddy /run/stalwart /etc/pki/containers
+ReadWritePaths=/run/caddy /run/stalwart /run/postgresql-tls /etc/pki/containers
+NoExecPaths=/run/boot-postgresql /run/caddy /run/stalwart /run/postgresql-tls /etc/pki/containers

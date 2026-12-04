@@ -76,6 +76,17 @@ podman_build=(podman build --layers=false --signature-policy containers/base-ima
 seal=(podman run --rm --network=none -v "$PWD/sealed:/sealed:Z")
 flattened_mount=(--mount type=image,source=localhost/flattened,destination=/target)
 
+# The previous image is the one ECR holds as latest, which the VM runs. The stalwart-check stage also
+# upgrades a store that its Stalwart, CLI, and plan.jq made, and uses them as test input alone.
+mkdir previous-stalwart
+previous_image_digest=$(aws ecr list-images --repository-name "$REPOSITORY" --filter tagStatus=TAGGED --query "imageIds[?imageTag=='latest'].imageDigest" --output text)
+if [ -n "$previous_image_digest" ]; then
+    previous_container=$(podman create -q "${IMAGE%:*}@$previous_image_digest")
+    for path in /usr/bin/stalwart /usr/bin/stalwart-cli /usr/share/stalwart/plan.jq; do podman cp "$previous_container:$path" previous-stalwart/; done
+    podman rm "$previous_container" >/dev/null
+    podman rmi "${IMAGE%:*}@$previous_image_digest" >/dev/null
+fi
+"${podman_build[@]}" --pull=always --target stalwart-check .
 "${podman_build[@]}" --pull=always --target sealing-tools -t localhost/sealing-tools .
 "${seal[@]}" localhost/sealing-tools bash /seal.sh systemd-boot-attributes
 sign_attributes systemd-boot

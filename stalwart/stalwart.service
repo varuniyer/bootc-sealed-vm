@@ -7,6 +7,9 @@ Wants=network-online.target
 [Service]
 Type=simple
 EnvironmentFile=/run/stalwart/environment
+# Stalwart creates its default roles at its first start and adds the permissions that later releases
+# introduce to them only under this setting, which it ignores in recovery mode.
+Environment=STALWART_UPDATE_ROLE_PERMISSIONS=true
 ExecStart=/usr/bin/stalwart --config /etc/stalwart/config.json
 Restart=on-failure
 LimitNOFILE=65536

@@ -61,11 +61,23 @@ read_secret "Mail password for $MAIL_USER@$DOMAIN" MAIL_PASSWORD
 read_secret "Relay password of the Forward Email alias $MAIL_USER@$DOMAIN" RELAY_PASSWORD
 create_desec_token provision
 
+# Each boot issues PostgreSQL and Stalwart their tailnet certificates under this CA, and tailnet
+# clients trust it in place of the system's CAs, because Tailscale's DNS answers the ACME challenges
+# for ts.net names. Its name constraint admits only the VM's MagicDNS name.
+tailnet_ca_certificate=$(read_existing_vm_parameter tailnet-ca-certificate)
+[ -n "$tailnet_ca_certificate" ] || \
+    {
+        tailnet_ca_key=$(openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 2>/dev/null)
+        tailnet_ca_certificate=$(printf '%s' "$tailnet_ca_key" | openssl req -x509 -key /dev/stdin -subj "/CN=$REPOSITORY tailnet CA" -days 3650 \
+            -addext 'basicConstraints=critical,CA:TRUE,pathlen:0' -addext 'keyUsage=critical,keyCertSign' -addext "nameConstraints=critical,permitted;DNS:$REPOSITORY.$TAILNET_DNS_NAME")
+        pending_secrets=$(printf '%s' "$tailnet_ca_key" | add_pending_secret tailnet-ca-key)
+    }
+
 # Stalwart stores a bcrypt hash as given, so only the hash after htpasswd's "user:" prefix reaches
 # the VM. bcrypt salts every hash, so the run hashes the password only when the existing VM's Stalwart
 # rejects it. The JMAP session endpoint answers only a signed-in client.
 if [ -z "$vm_instance_id" ] || ! printf '%s:%s' "$MAIL_USER" "$MAIL_PASSWORD" | jq -Rrs '"user = " + @json' | \
-        curl -sfL --max-time 30 -o /dev/null -K - "https://$REPOSITORY.$TAILNET_DNS_NAME/.well-known/jmap"; then
+        curl -sfL --max-time 30 -o /dev/null -K - --cacert <(printf '%s' "$tailnet_ca_certificate") "https://$REPOSITORY.$TAILNET_DNS_NAME/.well-known/jmap"; then
     pending_secrets=$(printf '%s' "$MAIL_PASSWORD" | htpasswd -niBC 12 "$MAIL_USER" | cut -d: -f2- | tr -d '\n' | add_pending_secret mail-password-hash)
 fi
 
@@ -317,6 +329,7 @@ set_vm_parameter tailnet-dns-name String "$TAILNET_DNS_NAME"
 set_vm_parameter dkim-selector String "$dkim_selector"
 set_vm_parameter dkim-public-key String "$dkim_public_key"
 set_vm_parameter web-push-public-key String "$web_push_public_key"
+set_vm_parameter tailnet-ca-certificate String "$tailnet_ca_certificate"
 [ "$pending_secrets" = '{}' ] || \
     set_vm_parameter pending-secrets SecureString "$pending_secrets"
 # The hash follows pending-secrets, so a run that stops between the two writes sends the password
@@ -338,16 +351,9 @@ else
     # The first boot logs in with this key, and every later boot reuses the node key in tailscaled's
     # state on /var. A tagged node's key never expires, so the auth key needs to last only until the
     # first boot, and a non-ephemeral node stays registered while the VM reboots.
-    tailscale_auth_key=$(jq -n '{capabilities: {devices: {create: {reusable: false, ephemeral: false, preauthorized: true, tags: ["tag:vm"]}}}, expirySeconds: 3600, description: "bootc-vm first boot"}' | \
-        call_tailscale_api -H 'Content-Type: application/json' --data @- "$tailscale_api_base/tailnet/-/keys" | jq -er .key)
-    # Under Tailnet Lock, the VM signs its own node key with a credential that this machine's lock key
-    # wraps into the auth key, so the coordination server never picks the node key this machine trusts.
-    # The end of the run removes the auth key's credential.
-    lock_enabled=$(tailscale lock status --json | jq .Enabled)
-    if [ "$lock_enabled" = true ]; then
-        tailscale_auth_key=$(tailscale lock sign file:<(printf '%s' "$tailscale_auth_key"))
-    fi
-    set_vm_parameter tailscale-auth-key SecureString "$tailscale_auth_key"
+    jq -n '{capabilities: {devices: {create: {reusable: false, ephemeral: false, preauthorized: true, tags: ["tag:vm"]}}}, expirySeconds: 3600, description: "bootc-vm first boot"}' | \
+        call_tailscale_api -H 'Content-Type: application/json' --data @- "$tailscale_api_base/tailnet/-/keys" | jq -ej .key | \
+        aws ssm put-parameter --name "${VM_PARAMETER_PATH}tailscale-auth-key" --type SecureString --value file:///dev/fd/0 >/dev/null
     # The firmware keys come from the VM AMI, and the role lets the VM read its parameters and
     # pull its image. A hop limit of 1 keeps the role's credentials from anything behind a NAT.
     vm_ami_id=$(fetch_vm_ami ImageId)
@@ -358,22 +364,3 @@ else
 fi
 
 "$PWD/remove-boot-secrets.sh"
-
-# This machine signs the VM's node key under a rotation key whose private half no one keeps, so no one
-# can move the signature. Removing the auth key's credential re-signs nothing, since re-signing would
-# keep its key as the VM's rotation key. A terminal would make `lock remove` ask for confirmation.
-lock_status=$(tailscale lock status --json)
-vm_peer=$(printf '%s' "$lock_status" | jq -c --arg name "$REPOSITORY.$TAILNET_DNS_NAME." '[.VisiblePeers[]? | select(.DNSName == $name and .NodeKeySignature.Nested.SigKind? == "credential")][0] // empty')
-if [ -n "$vm_peer" ]; then
-    vm_node_key=$(printf '%s' "$vm_peer" | jq -er .NodeKey)
-    credential_key=$(printf '%s' "$vm_peer" | jq -er .NodeKeySignature.Nested.KeyID)
-    credential_node_count=$(printf '%s' "$lock_status" | jq --arg key "$credential_key" '[.VisiblePeers[] | select(.NodeKeySignature.Nested.KeyID? == $key)] | length')
-    rotation_key=$(openssl genpkey -algorithm ed25519 | openssl pkey -pubout -outform DER | tail -c 32 | od -An -tx1 -v | tr -d ' \n')
-    [ "$credential_node_count" != 1 ] || \
-        tailscale lock sign "$vm_node_key" "tlpub:$rotation_key"
-    tailscale lock remove --re-sign=false "$credential_key" >/dev/null
-    if [ "$credential_node_count" != 1 ]; then
-        echo "$credential_node_count nodes carried the VM auth key's credential, which is now removed. Check 'tailscale lock status' and sign the VM's node key." >&2
-        exit 1
-    fi
-fi
