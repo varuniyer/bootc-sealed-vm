@@ -136,11 +136,16 @@ After it creates or updates the VM, `provision.sh` runs `remove-boot-secrets.sh`
 psql 'postgresql://experiments@bootc-sealed-vm.<TAILNET_DNS_NAME>:5432/experiments'
 ```
 
-**WebDAV**: `tailscaled` terminates TLS under the node's MagicDNS name. It obtains the Let's Encrypt certificate on the first request and renews it, and the certificate stays on `/var` across reboots and image updates. Stalwart serves files under the mail login. Configure an `rclone` remote named `webdav` (`type = webdav`, `vendor = other`, `url = https://bootc-sealed-vm.<TAILNET_DNS_NAME>/dav/file/<MAIL_USER>@<DOMAIN>/`) using `MAIL_USER` and the mail password, then access it via:
+**WebDAV**: `tailscaled` terminates TLS under the node's MagicDNS name. It obtains the Let's Encrypt certificate on the first request and renews it, and the certificate stays on `/var` across reboots and image updates. Stalwart serves files under the mail login. Configure two `rclone` remotes:
+
+- `stalwart-webdav` (`type = webdav`, `vendor = other`, `url = https://bootc-sealed-vm.<TAILNET_DNS_NAME>/dav/file/<MAIL_USER>@<DOMAIN>/`), using `MAIL_USER` and the mail password.
+- `webdav` (`type = crypt`, `remote = stalwart-webdav:`), using the password and the salt password (`password2`) that `rclone config` prompts for. Crypt encrypts each file's contents and name before the upload, and only these two passwords decrypt them, so keep a copy of both off this machine.
+
+Then access it via:
 ```bash
 rclone ls webdav:
 ```
-Stalwart replaces each upload's modification time with the upload time, and `vendor = other` makes rclone compare sizes only, so a sync skips an edit that keeps a file's size the same.
+Stalwart replaces each upload's modification time with the upload time, and `vendor = other` makes rclone compare sizes only. An encrypted file's size follows from its plaintext size, so a sync through crypt uploads an edit that changes a file's size and skips one that keeps it the same.
 
 **Mail, calendars, and contacts**: Sign in as `MAIL_USER` with the mail password. Configure a mail client with the server `bootc-sealed-vm.<TAILNET_DNS_NAME>`, with IMAP on 993 and SMTP submission on 465, both with TLS. CalDAV and CardDAV clients discover their collections from `https://bootc-sealed-vm.<TAILNET_DNS_NAME>/`, and JMAP clients from `https://bootc-sealed-vm.<TAILNET_DNS_NAME>/.well-known/jmap`. IMAP advertises that JMAP URL through `JMAPACCESS`, and JMAP offers EmailPush and Web Push with VAPID, which Stalwart signs with a P-256 key that `provision.sh` generates once and keeps across runs.
 
